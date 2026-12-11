@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v4 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v5 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -160,7 +160,7 @@ const CONF={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',B:'8',G:'6'};
 const key=s=>stripPrefix(clean(s)).replace(/[OQDILZSBG]/g,c=>CONF[c]);
 function addCand(list,raw,src){
   const c=clean(raw);if(c.length<5||c.length>24)return;
-  const k=key(raw);if((k.match(/\d/g)||[]).length<4)return;
+  if(!/\d/.test(c))return;const k=key(raw);
   if(list.some(x=>x.key===k))return;
   list.push({raw:String(raw).trim(),key:k,src});
 }
