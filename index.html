@@ -30,7 +30,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #frame::after{content:"";position:absolute;left:8px;right:8px;top:50%;border-top:1px dashed rgba(255,193,7,.55)}
 #hint{position:absolute;left:0;right:0;top:10px;text-align:center;font-size:14px;color:#ddd;padding:0 12px}
 #camstart{position:absolute;inset:0;margin:auto;width:220px;height:56px;border:0;border-radius:12px;background:var(--ac);color:#111;font-weight:700;display:none}
-#tools{position:absolute;right:10px;bottom:10px;display:flex;gap:8px}
+#tools{position:absolute;left:10px;right:10px;bottom:10px;display:grid;gap:6px}
+#tools .r{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.6);border-radius:22px;padding:4px 12px}
+#tools .r[hidden]{display:none}
+#tools .r span{font-size:13px;white-space:nowrap;min-width:5.5em}
+#tools input[type=range]{flex:1;height:36px;accent-color:var(--ac)}
+#tools .btns{display:flex;gap:8px;justify-content:flex-end}
 .ib{height:44px;padding:0 14px;border-radius:22px;border:1px solid #555;background:rgba(0,0,0,.6);font-size:14px}
 .ib.on{background:var(--ac);color:#111;border-color:var(--ac)}
 #busy{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:8px 16px;border-radius:20px;font-size:15px;display:none}
@@ -38,11 +43,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint">品番の1行だけを黄色い枠に入れて「読み取り」</div>
+  <div id="hint">品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
-    <button class="ib" id="torch" hidden>ライト</button>
+    <div class="r" id="zrow" hidden><span id="zl">ズーム</span><input type="range" id="zoom" aria-label="ズーム"></div>
+    <div class="r" id="frow" hidden><span id="fl">ピント 自動</span><input type="range" id="focus" aria-label="ピント距離"></div>
+    <div class="btns"><button class="ib" id="af" hidden>ピント自動</button><button class="ib" id="torch" hidden>ライト</button></div>
   </div>
 </div>
 
@@ -97,6 +104,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <details id="set">
   <summary>設定・履歴</summary>
   <div class="in">
+    <label>使うカメラ（ピントが合わないときに切り替え）
+      <select id="camsel"><option value="">自動（背面）</option></select>
+    </label>
     <label>読み取り回数
       <select id="need"><option value="2">2回（2つで照合）</option><option value="3">3回（納品書・送り状・現品）</option></select>
     </label>
@@ -137,6 +147,7 @@ const video=$('#v'),frame=$('#frame'),cam=$('#cam');
 const LS={get(k,d){try{const v=localStorage.getItem('kp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp_'+k,JSON.stringify(v))}catch(e){}}};
 const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),fh:LS.get('fh',14)};
 let reads=[],baseCands=[],hist=LS.get('hist',[]);
+let camId=LS.get('cam',''),zoomV=LS.get('zoom',2);
 let worker=null,detector=null,track=null,busy=false,actx=null,wake=null,resetTimer=null;
 
 /* ---------- 品番の正規化 ---------- */
@@ -159,14 +170,47 @@ function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src===
 /* ---------- カメラ ---------- */
 async function startCam(){
   try{
-    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(video.srcObject)video.srcObject.getTracks().forEach(t=>t.stop());
+    const v=camId?{deviceId:{exact:camId}}:{facingMode:{ideal:'environment'}};
+    Object.assign(v,{width:{ideal:1920},height:{ideal:1080}});
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:v});
     video.srcObject=s;track=s.getVideoTracks()[0];$('#camstart').style.display='none';
-    try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
-    const caps=track.getCapabilities?track.getCapabilities():{};
-    if(caps.torch)$('#torch').hidden=false;
-    keepAwake();
-  }catch(e){$('#camstart').style.display='block';toast('カメラを使えません。ブラウザのカメラ許可を確認してください')}
+    await setAF();
+    setupCaps();listCams();keepAwake();
+  }catch(e){
+    if(camId){camId='';LS.set('cam','');return startCam()}
+    $('#camstart').style.display='block';toast('カメラを使えません。ブラウザのカメラ許可を確認してください')}
 }
+const caps=()=>track&&track.getCapabilities?track.getCapabilities():{};
+async function setAF(){try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}$('#fl').textContent='ピント 自動'}
+function setupCaps(){
+  const c=caps();
+  $('#torch').hidden=!c.torch;$('#torch').classList.remove('on');
+  const z=$('#zoom');
+  if(c.zoom&&c.zoom.max>c.zoom.min){
+    z.min=c.zoom.min;z.max=Math.min(c.zoom.max,8);z.step=c.zoom.step||0.1;
+    z.value=Math.max(+z.min,Math.min(+z.max,zoomV));$('#zrow').hidden=false;applyZoom();
+  }else $('#zrow').hidden=true;
+  const f=$('#focus');
+  if(c.focusDistance&&c.focusDistance.max>c.focusDistance.min){
+    f.min=c.focusDistance.min;f.max=c.focusDistance.max;f.step=c.focusDistance.step||0.01;f.value=c.focusDistance.min;
+    $('#frow').hidden=false;$('#af').hidden=false;
+  }else{$('#frow').hidden=true;$('#af').hidden=true}
+}
+async function applyZoom(){const v=+$('#zoom').value;$('#zl').textContent=`ズーム ${v.toFixed(1)}x`;zoomV=v;LS.set('zoom',v);
+  try{await track.applyConstraints({advanced:[{zoom:v}]})}catch(e){}}
+async function listCams(){
+  try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    $('#camsel').innerHTML='<option value="">自動（背面）</option>'+ds.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||'カメラ '+(i+1))}</option>`).join('');
+    $('#camsel').value=camId;}catch(e){}
+}
+$('#zoom').oninput=applyZoom;
+$('#focus').oninput=async e=>{const v=+e.target.value;
+  try{await track.applyConstraints({advanced:[{focusMode:'manual',focusDistance:v}]});$('#fl').textContent=`ピント ${v<1?Math.round(v*100)+'cm':v.toFixed(1)+'m'}`}catch(err){toast('この機種は手動ピントに対応していません')}};
+$('#af').onclick=setAF;
+$('#camsel').onchange=e=>{camId=e.target.value;LS.set('cam',camId);startCam()};
+/* 画面タップでピントを合わせ直す */
+video.onclick=async()=>{if(!track)return;try{await track.applyConstraints({advanced:[{focusMode:'single-shot'}]});setTimeout(setAF,1500)}catch(e){}};
 async function keepAwake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});
 $('#camstart').onclick=startCam;
