@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>品番検品</title>
+<meta name="theme-color" content="#111111">
+<style>
+/* VOICE: 現場の道具。迷わない、大きい、速い
+   IDEA: ハンディスキャナの画面
+   PICTURE: カメラ映像＋横長の読み取り枠
+   COLOUR/TYPE: 黒地、黄の枠、緑OK/赤NG、品番は等幅
+   LAYOUT: 上にカメラ、下に読み取り結果と大きな読み取りボタン */
+:root{--ok:#14a44d;--ng:#dc3545;--ac:#ffc107;--bg:#111;--panel:#1c1c1e;--card:#2a2a2d;--ink:#f2f2f2;--sub:#a0a0a6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#cam{position:relative;flex:1 1 auto;min-height:220px;overflow:hidden;background:#000}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;left:6%;right:6%;top:45%;transform:translateY(-50%);height:var(--fh,14%);min-height:36px;border:3px solid var(--ac);border-radius:8px;box-shadow:0 0 0 100vmax rgba(0,0,0,.55);pointer-events:none}
+#frame::after{content:"";position:absolute;left:8px;right:8px;top:50%;border-top:1px dashed rgba(255,193,7,.55)}
+#hint{position:absolute;left:0;right:0;top:10px;text-align:center;font-size:14px;color:#ddd;padding:0 12px}
+#camstart{position:absolute;inset:0;margin:auto;width:220px;height:56px;border:0;border-radius:12px;background:var(--ac);color:#111;font-weight:700;display:none}
+#tools{position:absolute;right:10px;bottom:10px;display:flex;gap:8px}
+.ib{height:44px;padding:0 14px;border-radius:22px;border:1px solid #555;background:rgba(0,0,0,.6);font-size:14px}
+.ib.on{background:var(--ac);color:#111;border-color:var(--ac)}
+#busy{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:8px 16px;border-radius:20px;font-size:15px;display:none}
+</style>
+<div id="cam">
+  <video id="v" playsinline muted autoplay></video>
+  <div id="frame"></div>
+  <div id="hint">品番の1行だけを黄色い枠に入れて「読み取り」</div>
+  <div id="busy">読み取り中…</div>
+  <button id="camstart">カメラを起動</button>
+  <div id="tools">
+    <button class="ib" id="torch" hidden>ライト</button>
+  </div>
+</div>
+
+<style>
+#panel{background:var(--panel);padding:12px 14px 14px;flex:none}
+#slots{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:8px}
+.slot{background:var(--card);border-radius:10px;padding:7px 9px;border:2px solid transparent}
+.slot b{display:block;font-size:12px;color:var(--sub);font-weight:500}
+.slot span{display:block;font:700 17px/1.3 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;min-height:22px}
+.slot small{display:block;font-size:12px;color:var(--sub)}
+.slot.cur{border-color:var(--ac)}.slot.ok{border-color:var(--ok)}.slot.ng{border-color:var(--ng)}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#chips:empty{display:none}
+#chips p{margin:0;width:100%;font-size:12px;color:var(--sub)}
+.chip{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #555;background:#232326;font:600 15px ui-monospace,Menlo,monospace}
+.chip.sel{border-color:var(--ac);color:var(--ac)}
+#row{display:flex;gap:8px;margin-top:10px}
+#read{flex:1;height:64px;font-size:22px;font-weight:800;background:var(--ac);color:#111;border:0;border-radius:14px}
+#read:disabled{opacity:.5}
+.sb{height:64px;padding:0 14px;border-radius:14px;border:1px solid #555;background:#232326;font-size:15px}
+#done{display:none;background:var(--ok);border-color:var(--ok);font-weight:700}
+#manual{display:flex;gap:8px;margin-top:10px}
+#manual input{flex:1;height:44px;border-radius:10px;border:1px solid #555;background:#111;padding:0 12px;font-size:16px}
+#manual button{height:44px;padding:0 14px;border-radius:10px;border:1px solid #555;background:#232326}
+</style>
+<div id="panel">
+  <div id="slots"></div>
+  <div id="chips"></div>
+  <div id="row">
+    <button class="sb" id="reset">最初から</button>
+    <button id="read" disabled>準備中…</button>
+    <button class="sb" id="done">完了</button>
+  </div>
+  <form id="manual" autocomplete="off">
+    <input id="mtext" placeholder="手入力（読めないとき）" inputmode="latin" autocapitalize="characters">
+    <button>確定</button>
+  </form>
+</div>
+
+<style>
+#set{background:var(--panel);border-top:1px solid #333;flex:none}
+#set summary{padding:12px 14px;color:var(--sub);font-size:14px;cursor:pointer}
+#set .in{padding:0 14px 14px;display:grid;gap:12px}
+#set label{display:grid;gap:4px;font-size:14px;color:var(--sub)}
+#set input[type=text],#set select{height:44px;border-radius:10px;border:1px solid #555;background:#111;padding:0 10px;font-size:16px}
+#set input[type=range]{width:100%;height:32px}
+#hist{max-height:180px;overflow:auto;font:13px/1.5 ui-monospace,Menlo,monospace;background:#111;border-radius:10px;padding:8px}
+#hist div{display:flex;gap:8px;white-space:nowrap}
+#hist .ok{color:var(--ok)}#hist .ng{color:var(--ng)}
+.hb{display:flex;gap:8px}.hb button{height:40px;padding:0 12px;border-radius:10px;border:1px solid #555;background:#232326;font-size:14px}
+</style>
+<details id="set">
+  <summary>設定・履歴</summary>
+  <div class="in">
+    <label>読み取り回数
+      <select id="need"><option value="2">2回（2つで照合）</option><option value="3">3回（納品書・送り状・現品）</option></select>
+    </label>
+    <label>無視する先頭文字（カンマ区切り）
+      <input type="text" id="prefix" autocapitalize="characters">
+    </label>
+    <label>読み取り枠の縦幅 <span id="fhv"></span>
+      <input type="range" id="fh" min="6" max="40" step="1">
+    </label>
+    <div>
+      <div class="hb" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:14px;color:var(--sub)">検品履歴（新しい順）</span>
+        <span class="hb"><button id="hcopy">コピー</button><button id="hclear">消去</button></span>
+      </div>
+      <div id="hist"></div>
+    </div>
+  </div>
+</details>
+
+<style>
+#res{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;z-index:10}
+#res.ok{display:flex;background:var(--ok)}#res.ng{display:flex;background:var(--ng)}
+#res h1{margin:0;font-size:64px;line-height:1}
+#res .code{font:700 26px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+#res .msg{font-size:17px}
+#res .btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:10px}
+#res .btns button{height:56px;padding:0 20px;border-radius:14px;border:2px solid #fff;background:rgba(0,0,0,.2);font-size:18px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#333;padding:10px 16px;border-radius:10px;font-size:15px;display:none;z-index:11;max-width:90vw}
+</style>
+<div id="res"><h1 id="rh"></h1><div class="code" id="rc"></div><div class="msg" id="rm"></div><div class="btns" id="rb"></div></div>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const video=$('#v'),frame=$('#frame'),cam=$('#cam');
+const LS={get(k,d){try{const v=localStorage.getItem('kp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp_'+k,JSON.stringify(v))}catch(e){}}};
+const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),fh:LS.get('fh',14)};
+let reads=[],baseCands=[],hist=LS.get('hist',[]);
+let worker=null,detector=null,track=null,busy=false,actx=null,wake=null,resetTimer=null;
+
+/* ---------- 品番の正規化 ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const prefixes=()=>cfg.prefix.split(/[,\s、，]+/).map(s=>s.trim().toUpperCase()).filter(Boolean).sort((a,b)=>b.length-a.length);
+const clean=s=>String(s).toUpperCase().replace(/[\s\-\/\._,:;'"|]/g,'');
+function stripPrefix(s){for(const p of prefixes()){if(s.startsWith(p)&&s.length-p.length>=5)return s.slice(p.length)}return s}
+const CONF={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',B:'8',G:'6'};
+/* 比較用キー：先頭文字を外してから、読み間違えやすい文字を数字に寄せる（両側に同じ変換をかける） */
+const key=s=>stripPrefix(clean(s)).replace(/[OQDILZSBG]/g,c=>CONF[c]);
+function addCand(list,raw,src){
+  const c=clean(raw);if(c.length<5||c.length>24)return;
+  const k=key(raw);if((k.match(/\d/g)||[]).length<4)return;
+  if(list.some(x=>x.key===k))return;
+  list.push({raw:String(raw).trim(),key:k,src});
+}
+const tokens=t=>String(t).split(/\s+/).filter(Boolean);
+function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src==='バーコード')||(b.key.match(/\d/g)||[]).length-(a.key.match(/\d/g)||[]).length||b.key.length-a.key.length)}
+
+/* ---------- カメラ ---------- */
+async function startCam(){
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    video.srcObject=s;track=s.getVideoTracks()[0];$('#camstart').style.display='none';
+    try{await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+    const caps=track.getCapabilities?track.getCapabilities():{};
+    if(caps.torch)$('#torch').hidden=false;
+    keepAwake();
+  }catch(e){$('#camstart').style.display='block';toast('カメラを使えません。ブラウザのカメラ許可を確認してください')}
+}
+async function keepAwake(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});
+$('#camstart').onclick=startCam;
+$('#torch').onclick=async e=>{const on=!e.target.classList.contains('on');try{await track.applyConstraints({advanced:[{torch:on}]});e.target.classList.toggle('on',on)}catch(err){toast('ライトを切り替えられません')}};
+
+/* 画面上の枠 → 映像の画素範囲に変換して切り出す */
+function cropCanvas(){
+  const vw=video.videoWidth,vh=video.videoHeight;if(!vw)return null;
+  const cr=cam.getBoundingClientRect(),fr=frame.getBoundingClientRect();
+  const sc=Math.max(cr.width/vw,cr.height/vh),ox=(cr.width-vw*sc)/2,oy=(cr.height-vh*sc)/2;
+  let sx=(fr.left-cr.left-ox)/sc,sy=(fr.top-cr.top-oy)/sc,sw=fr.width/sc,sh=fr.height/sc;
+  sx=Math.max(0,sx);sy=Math.max(0,sy);sw=Math.min(vw-sx,sw);sh=Math.min(vh-sy,sh);
+  const c=document.createElement('canvas');c.width=Math.round(sw);c.height=Math.round(sh);
+  c.getContext('2d').drawImage(video,sx,sy,sw,sh,0,0,c.width,c.height);return c;
+}
+/* 拡大・グレー化・コントラスト調整 */
+function prep(src){
+  const k=Math.min(3,Math.max(1,1400/src.width));
+  const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
+  const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,c.width,c.height);
+  const d=g.getImageData(0,0,c.width,c.height),p=d.data,hs=new Array(256).fill(0);
+  for(let i=0;i<p.length;i+=4){const y=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000|0;p[i]=y;hs[y]++}
+  const n=p.length/4;let lo=0,hi=255,acc=0;
+  for(let i=0;i<256;i++){acc+=hs[i];if(acc>n*.02){lo=i;break}}
+  acc=0;for(let i=255;i>=0;i--){acc+=hs[i];if(acc>n*.02){hi=i;break}}
+  const r=255/Math.max(1,hi-lo);
+  for(let i=0;i<p.length;i+=4){const y=Math.max(0,Math.min(255,(p[i]-lo)*r));p[i]=p[i+1]=p[i+2]=y}
+  g.putImageData(d,0,0);return c;
+}
+
+/* ---------- 文字認識・バーコードの準備 ---------- */
+async function initOCR(){
+  try{
+    worker=await Tesseract.createWorker('eng',1);
+    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/',tessedit_pageseg_mode:'7'});
+    setBtn();
+  }catch(e){$('#read').textContent='文字認識を読み込めません';toast('通信状態を確認して再読み込みしてください')}
+}
+async function initBarcode(){
+  if(!('BarcodeDetector' in window))return;
+  try{const f=await BarcodeDetector.getSupportedFormats();
+    const want=['code_128','code_39','code_93','codabar','ean_13','ean_8','itf','upc_a','upc_e','qr_code','data_matrix'].filter(x=>f.includes(x));
+    if(want.length)detector=new BarcodeDetector({formats:want});}catch(e){}
+}
+
+/* ---------- 読み取り ---------- */
+async function doRead(){
+  if(busy||!worker)return;
+  sound('tap');
+  const c=cropCanvas();if(!c){toast('カメラが起動していません');return}
+  busy=true;setBtn();$('#busy').style.display='block';
+  try{
+    const cands=[],base=reads[0];
+    if(detector){try{for(const b of await detector.detect(c))addCand(cands,b.rawValue,'バーコード')}catch(e){}}
+    if(!(base&&cands.some(x=>x.key===base.key))){
+      const img=prep(c);
+      await worker.setParameters({tessedit_pageseg_mode:'7'});
+      let r=await worker.recognize(img);tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'));
+      if(!cands.length){await worker.setParameters({tessedit_pageseg_mode:'6'});r=await worker.recognize(img);tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'))}
+    }
+    if(!cands.length){sound('miss');toast('品番を読み取れませんでした。枠を合わせ直してください');return}
+    accept(sortCands(cands));
+  }catch(e){toast('読み取りに失敗しました')}
+  finally{busy=false;$('#busy').style.display='none';setBtn()}
+}
+function accept(cands){
+  if(!reads.length){const c=cands[0];reads.push({...c,ok:true});baseCands=cands;sound('ok1');render();return}
+  const base=reads[0],m=cands.find(x=>x.key===base.key);
+  if(m){reads.push({...m,ok:true});if(reads.length>=cfg.need)finish(true);else{sound('ok1');render()}}
+  else{reads.push({...cands[0],ok:false});render();finish(false)}
+}
+function finish(ok){
+  const base=reads[0];
+  hist.unshift({t:new Date().toLocaleString('ja-JP',{hour12:false}),code:base.raw,ok,reads:reads.map(r=>r.raw).join(' / ')});
+  hist=hist.slice(0,300);LS.set('hist',hist);renderHist();
+  const res=$('#res');res.className=ok?'ok':'ng';
+  $('#rh').textContent=ok?'OK':'NG';
+  $('#rc').textContent=ok?base.raw:`${base.raw} ≠ ${reads[reads.length-1].raw}`;
+  $('#rm').textContent=ok?`${reads.length}つ一致しました`:'品番が一致しません。現物を確認してください';
+  if(ok){$('#rb').innerHTML='';sound('ok');vibe([80]);resetTimer=setTimeout(()=>{closeRes();resetAll()},1500);res.onclick=()=>{clearTimeout(resetTimer);closeRes();resetAll()}}
+  else{
+    sound('ng');vibe([300,120,300,120,300]);res.onclick=null;
+    $('#rb').innerHTML='<button id="retry">この回を読み直す</button><button id="restart">最初から</button>';
+    $('#retry').onclick=()=>{reads.pop();closeRes();render()};
+    $('#restart').onclick=()=>{closeRes();resetAll()};
+  }
+}
+function closeRes(){$('#res').className=''}
+function resetAll(){reads=[];baseCands=[];render()}
+
+/* ---------- 表示 ---------- */
+function render(){
+  const n=cfg.need,labels=n===3?['1回目（基準）','2回目','3回目']:['1回目（基準）','2回目'];
+  $('#slots').style.setProperty('--n',n);
+  $('#slots').innerHTML=labels.map((l,i)=>{const r=reads[i];const cls=r?(r.ok?'ok':'ng'):(i===reads.length?'cur':'');
+    return `<div class="slot ${cls}"><b>${l}</b><span>${r?esc(r.raw):'—'}</span><small>${r?esc(r.src):'&nbsp;'}</small></div>`}).join('');
+  const ch=$('#chips');
+  if(reads.length===1&&baseCands.length>1){
+    ch.innerHTML='<p>基準が違うときは正しい品番をタップ</p>'+baseCands.map((c,i)=>`<button class="chip ${c.key===reads[0].key?'sel':''}" data-i="${i}">${esc(c.raw)}</button>`).join('');
+    ch.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{reads[0]={...baseCands[+b.dataset.i],ok:true};render()});
+  }else ch.innerHTML='';
+  $('#done').style.display=(cfg.need===3&&reads.length===2&&reads.every(r=>r.ok))?'block':'none';
+  setBtn();
+}
+function setBtn(){
+  const b=$('#read');
+  if(!worker){b.disabled=true;b.textContent='準備中…';return}
+  b.disabled=busy;b.textContent=busy?'読み取り中…':(reads.length?`${reads.length+1}回目を読み取り`:'読み取り');
+}
+function renderHist(){
+  $('#hist').innerHTML=hist.length?hist.map(h=>`<div><span class="${h.ok?'ok':'ng'}">${h.ok?'OK':'NG'}</span><span>${esc(h.t)}</span><span>${esc(h.reads)}</span></div>`).join(''):'<span style="color:#888">まだありません</span>';
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',2600)}
+function vibe(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
+function sound(kind){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(kind==='tap')return;
+    const seq={ok1:[[1200,.08]],ok:[[1000,.1],[1500,.18]],ng:[[300,.25],[220,.35]],miss:[[500,.12]]}[kind]||[];
+    let t=actx.currentTime;for(const [f,d] of seq){const o=actx.createOscillator(),g=actx.createGain();o.type=kind==='ng'?'square':'sine';o.frequency.value=f;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+d);t+=d+.03}
+  }catch(e){}
+}
+
+/* ---------- 操作 ---------- */
+$('#read').onclick=doRead;
+$('#reset').onclick=resetAll;
+$('#done').onclick=()=>finish(true);
+$('#manual').onsubmit=e=>{e.preventDefault();const v=$('#mtext').value.trim();if(!v)return;const l=[];addCand(l,v,'手入力');
+  if(!l.length){toast('品番として短すぎます');return}$('#mtext').value='';$('#mtext').blur();accept(l)};
+$('#need').value=String(cfg.need);
+$('#need').onchange=e=>{cfg.need=+e.target.value;LS.set('need',cfg.need);resetAll()};
+$('#prefix').value=cfg.prefix;
+$('#prefix').oninput=e=>{cfg.prefix=e.target.value;LS.set('prefix',cfg.prefix)};
+const setFh=v=>{cfg.fh=v;frame.style.setProperty('--fh',v+'%');$('#fhv').textContent=v+'%';LS.set('fh',v)};
+$('#fh').value=cfg.fh;setFh(cfg.fh);$('#fh').oninput=e=>setFh(+e.target.value);
+$('#hcopy').onclick=async()=>{const csv='日時,結果,読み取り\n'+hist.map(h=>`${h.t},${h.ok?'OK':'NG'},"${h.reads.replace(/"/g,'""')}"`).join('\n');
+  try{await navigator.clipboard.writeText(csv);toast('履歴をコピーしました')}catch(e){toast('コピーできませんでした')}};
+$('#hclear').onclick=()=>{if(!hist.length)return;if($('#hclear').dataset.c){hist=[];LS.set('hist',hist);renderHist();delete $('#hclear').dataset.c;$('#hclear').textContent='消去'}else{$('#hclear').dataset.c=1;$('#hclear').textContent='本当に消去';setTimeout(()=>{delete $('#hclear').dataset.c;$('#hclear').textContent='消去'},3000)}};
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&document.activeElement===document.body){e.preventDefault();doRead()}});
+
+render();renderHist();startCam();initBarcode();initOCR();
+}
+</script>
+</body>
+</html>
