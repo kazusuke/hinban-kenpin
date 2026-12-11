@@ -43,13 +43,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint">品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v3 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
     <div class="r" id="zrow" hidden><span id="zl">ズーム</span><input type="range" id="zoom" aria-label="ズーム"></div>
     <div class="r" id="frow" hidden><span id="fl">ピント 自動</span><input type="range" id="focus" aria-label="ピント距離"></div>
-    <div class="btns"><button class="ib" id="af" hidden>ピント自動</button><button class="ib" id="torch" hidden>ライト</button></div>
+    <div class="btns"><button class="ib" id="camnext">カメラ切替</button><button class="ib" id="af" hidden>ピント自動</button><button class="ib" id="torch" hidden>ライト</button></div>
   </div>
 </div>
 
@@ -145,7 +145,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 const $=s=>document.querySelector(s);
 const video=$('#v'),frame=$('#frame'),cam=$('#cam');
 const LS={get(k,d){try{const v=localStorage.getItem('kp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp_'+k,JSON.stringify(v))}catch(e){}}};
-const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),fh:LS.get('fh',14)};
+const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),fh:LS.get('fh2',10)};
 let reads=[],baseCands=[],hist=LS.get('hist',[]);
 let camId=LS.get('cam',''),zoomV=LS.get('zoom',2);
 let worker=null,detector=null,track=null,busy=false,actx=null,wake=null,resetTimer=null;
@@ -208,6 +208,15 @@ $('#zoom').oninput=applyZoom;
 $('#focus').oninput=async e=>{const v=+e.target.value;
   try{await track.applyConstraints({advanced:[{focusMode:'manual',focusDistance:v}]});$('#fl').textContent=`ピント ${v<1?Math.round(v*100)+'cm':v.toFixed(1)+'m'}`}catch(err){toast('この機種は手動ピントに対応していません')}};
 $('#af').onclick=setAF;
+$('#camnext').onclick=async()=>{
+  try{let ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const back=ds.filter(d=>!/front|前面|user/i.test(d.label));if(back.length)ds=back;
+    if(ds.length<2){toast('切り替えられるカメラがありません');return}
+    const cur=track&&track.getSettings?track.getSettings().deviceId:camId;
+    let i=ds.findIndex(d=>d.deviceId===cur);const n=ds[(i+1)%ds.length];
+    camId=n.deviceId;LS.set('cam',camId);await startCam();
+    toast(`${(i+1)%ds.length+1}/${ds.length}：${n.label||'カメラ'}`);
+  }catch(e){toast('カメラを切り替えられません')}};
 $('#camsel').onchange=e=>{camId=e.target.value;LS.set('cam',camId);startCam()};
 /* 画面タップでピントを合わせ直す */
 video.onclick=async()=>{if(!track)return;try{await track.applyConstraints({advanced:[{focusMode:'single-shot'}]});setTimeout(setAF,1500)}catch(e){}};
@@ -342,7 +351,7 @@ $('#need').value=String(cfg.need);
 $('#need').onchange=e=>{cfg.need=+e.target.value;LS.set('need',cfg.need);resetAll()};
 $('#prefix').value=cfg.prefix;
 $('#prefix').oninput=e=>{cfg.prefix=e.target.value;LS.set('prefix',cfg.prefix)};
-const setFh=v=>{cfg.fh=v;frame.style.setProperty('--fh',v+'%');$('#fhv').textContent=v+'%';LS.set('fh',v)};
+const setFh=v=>{cfg.fh=v;frame.style.setProperty('--fh',v+'%');$('#fhv').textContent=v+'%';LS.set('fh2',v)};
 $('#fh').value=cfg.fh;setFh(cfg.fh);$('#fh').oninput=e=>setFh(+e.target.value);
 $('#hcopy').onclick=async()=>{const csv='日時,結果,読み取り\n'+hist.map(h=>`${h.t},${h.ok?'OK':'NG'},"${h.reads.replace(/"/g,'""')}"`).join('\n');
   try{await navigator.clipboard.writeText(csv);toast('履歴をコピーしました')}catch(e){toast('コピーできませんでした')}};
