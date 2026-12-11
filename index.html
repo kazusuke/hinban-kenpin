@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v3 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v4 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -147,7 +147,7 @@ const video=$('#v'),frame=$('#frame'),cam=$('#cam');
 const LS={get(k,d){try{const v=localStorage.getItem('kp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp_'+k,JSON.stringify(v))}catch(e){}}};
 const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),fh:LS.get('fh2',10)};
 let reads=[],baseCands=[],hist=LS.get('hist',[]);
-let camId=LS.get('cam',''),zoomV=LS.get('zoom',2);
+let camId=LS.get('cam',''),zoomV=LS.get('zoom',3);
 let worker=null,detector=null,track=null,busy=false,actx=null,wake=null,resetTimer=null;
 
 /* ---------- 品番の正規化 ---------- */
