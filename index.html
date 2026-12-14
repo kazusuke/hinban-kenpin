@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v11 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v12 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -120,6 +120,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
     <label>読み取り枠の縦幅 <span id="fhv"></span>
       <input type="range" id="fh" min="6" max="40" step="1">
     </label>
+    <div id="mapbox">
+      <div style="font-size:14px;color:var(--sub);margin-bottom:6px">品番変換リスト（バーコード値・別表記 → 品番）<span id="mapn"></span></div>
+      <div class="hb" style="gap:6px;margin-bottom:6px"><input type="text" id="mfrom" placeholder="元（バーコード等）" autocapitalize="characters" style="flex:1;min-width:0"><input type="text" id="mto" placeholder="品番" autocapitalize="characters" style="flex:1;min-width:0"><button id="madd">追加</button></div>
+      <textarea id="mbulk" rows="3" placeholder="一括登録：1行に「元,品番」（Excelからコピーしたタブ区切りも可）" style="width:100%;box-sizing:border-box"></textarea>
+      <div class="hb" style="gap:6px;margin:6px 0"><button id="mbulkadd">一括登録</button><button id="mcopy">リストをコピー</button></div>
+      <div id="mlist" style="max-height:160px;overflow:auto;font:13px/1.8 ui-monospace,Menlo,monospace;background:#111;border-radius:10px;padding:8px"></div>
+    </div>
     <div>
       <div class="hb" style="justify-content:space-between;align-items:center;margin-bottom:6px">
         <span style="font-size:14px;color:var(--sub)">検品履歴（新しい順）</span>
@@ -152,7 +159,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 const $=s=>document.querySelector(s);
 const video=$('#v'),frame=$('#frame'),cam=$('#cam');
 const LS={get(k,d){try{const v=localStorage.getItem('kp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kp_'+k,JSON.stringify(v))}catch(e){}}};
-const cfg={prefix:LS.get('prefix','V,PG'),need:LS.get('need',3),cut:LS.get('cut',true),fuzzy:LS.get('fuzzy',80),fh:LS.get('fh2',10)};
+if(LS.get('prefix','')==='V,PG')LS.set('prefix','V,PG,SM');
+const cfg={prefix:LS.get('prefix','V,PG,SM'),need:LS.get('need',3),cut:LS.get('cut',true),fuzzy:LS.get('fuzzy',80),fh:LS.get('fh2',10)};
 let reads=[],baseCands=[],hist=LS.get('hist',[]);
 let camId=LS.get('cam',''),zoomV=LS.get('zoom',3);
 let worker=null,detector=null,track=null,busy=false,actx=null,wake=null,resetTimer=null;
@@ -169,7 +177,11 @@ const lead=s=>{s=String(s).trim().toUpperCase();
   let m=s.match(/^[A-Z0-9]{0,3}[=＝]+/);if(m)return s.slice(m[0].length);
   m=s.match(/^L\d[-_:~](?=.{6,})/);return m?s.slice(m[0].length):s};
 const cut=s=>cfg.cut?String(s).split(/[-‐‑–—−]/)[0]:String(s);
-const key=s=>stripPrefix(clean(cut(s))).replace(/[OQDILZSBG]/g,c=>CONF[c]);
+/* 品番変換リスト：{ 元の表記(バーコード値など): 品番 } */
+let pmap=LS.get('pmap',{});
+const mk=s=>clean(String(s));
+const mapped=s=>{const a=mk(s);if(pmap[a])return pmap[a];const b=mk(cut(s));return pmap[b]||s};
+const key=s=>stripPrefix(clean(cut(mapped(s)))).replace(/[OQDILZSBG]/g,c=>CONF[c]);
 function addCand(list,raw,src){raw=lead(raw);
   const c=clean(cut(raw));if(c.length<5||c.length>24)return;
   if(!/\d/.test(c)&&c.length<6)return;const k=key(raw);
@@ -319,8 +331,8 @@ async function doRead(){
     if(!(base&&cands.some(x=>x.key===base.key))){
       await worker.setParameters({tessedit_pageseg_mode:'7'});
       const tries=[()=>prepBin(c,.4),()=>prep(c),()=>prepBin(c,.3),()=>prepBin(c,.5)];
-      for(const mk of tries){
-        const r=await worker.recognize(mk());
+      for(const mkImg of tries){
+        const r=await worker.recognize(mkImg());
         tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'));
         if(base?cands.some(x=>x.key===base.key):cands.length)break;
       }
@@ -432,6 +444,17 @@ $('#manual').onsubmit=e=>{e.preventDefault();const v=$('#mtext').value.trim();if
   if(!l.length){toast('品番として短すぎます');return}$('#mtext').value='';$('#mtext').blur();accept(l)};
 $('#need').value=String(cfg.need);
 $('#need').onchange=e=>{cfg.need=+e.target.value;LS.set('need',cfg.need);resetAll()};
+function renderMap(){
+  const e=Object.entries(pmap);$('#mapn').textContent=e.length?`（${e.length}件）`:'';
+  $('#mlist').innerHTML=e.length?e.map(([a,b])=>`<div style="display:flex;gap:8px;justify-content:space-between"><span>${esc(a)} → ${esc(b)}</span><button data-k="${esc(a)}" style="padding:0 10px">×</button></div>`).join(''):'<span style="color:#888">未登録</span>';
+}
+function addMap(a,b){a=mk(a);b=String(b).trim().toUpperCase();if(!a||!clean(b)||a===mk(b))return false;pmap[a]=b;return true}
+$('#madd').onclick=()=>{if(addMap($('#mfrom').value,$('#mto').value)){LS.set('pmap',pmap);$('#mfrom').value=$('#mto').value='';renderMap();toast('登録しました')}else toast('元と品番を入力してください')};
+$('#mbulkadd').onclick=()=>{let n=0;for(const ln of $('#mbulk').value.split(/\n/)){const t=ln.split(/[\t,，;]/).map(x=>x.trim().replace(/^"|"$/g,''));if(t.length>=2&&addMap(t[0],t[1]))n++}
+  if(n){LS.set('pmap',pmap);$('#mbulk').value='';renderMap()}toast(n?`${n}件登録しました`:'登録できる行がありません（元,品番）')};
+$('#mlist').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){delete pmap[k];LS.set('pmap',pmap);renderMap()}};
+$('#mcopy').onclick=async()=>{const csv=Object.entries(pmap).map(([a,b])=>a+','+b).join('\n');try{await navigator.clipboard.writeText(csv);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
+renderMap();
 $('#prefix').value=cfg.prefix;
 $('#prefix').oninput=e=>{cfg.prefix=e.target.value;LS.set('prefix',cfg.prefix)};
 $('#fuzzy').value=String(cfg.fuzzy);$('#fuzzy').onchange=e=>{cfg.fuzzy=+e.target.value;LS.set('fuzzy',cfg.fuzzy)};
