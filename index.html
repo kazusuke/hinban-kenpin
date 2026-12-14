@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v8 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v9 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -162,7 +162,7 @@ const cut=s=>cfg.cut?String(s).split(/[-‐‑–—−]/)[0]:String(s);
 const key=s=>stripPrefix(clean(cut(s))).replace(/[OQDILZSBG]/g,c=>CONF[c]);
 function addCand(list,raw,src){
   const c=clean(cut(raw));if(c.length<5||c.length>24)return;
-  if(!/\d/.test(c))return;const k=key(raw);
+  if(!/\d/.test(c)&&c.length<6)return;const k=key(raw);
   if(list.some(x=>x.key===k))return;
   list.push({raw:String(raw).trim().toUpperCase(),key:k,src});
 }
@@ -172,7 +172,7 @@ const tokens=t=>{const out=[];
       if(i+1<w.length&&(w[i+1].startsWith('-')||w[i].endsWith('-')))out.push(w[i]+w[i+1])}}
   return out};
 const related=(a,b)=>{const s=a.length<b.length?a:b,l=a.length<b.length?b:a;return s.length>=6&&l!==s&&l.startsWith(s)&&l.length-s.length<=3};
-function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src==='バーコード')||(b.key.match(/\d/g)||[]).length-(a.key.match(/\d/g)||[]).length||b.key.length-a.key.length)}
+function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src==='バーコード')||(b.raw.match(/\d/g)||[]).length-(a.raw.match(/\d/g)||[]).length||b.key.length-a.key.length)}
 
 /* ---------- カメラ ---------- */
 async function startCam(){
@@ -257,6 +257,28 @@ function prep(src){
   g.putImageData(d,0,0);return c;
 }
 
+/* 白黒に分け、枠の左右にある暗い縁（ラベルの端や背景）を消して白い余白を付ける */
+function prepBin(src,frac){
+  const k=Math.min(3,Math.max(1,1400/src.width)),w=Math.round(src.width*k),h=Math.round(src.height*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);
+  const p=g.getImageData(0,0,w,h).data,n=w*h,gr=new Uint8Array(n),hs=new Array(256).fill(0);
+  for(let i=0;i<n;i++){const y=(p[i*4]*299+p[i*4+1]*587+p[i*4+2]*114)/1000|0;gr[i]=y;hs[y]++}
+  let lo=0,hi=255,acc=0;
+  for(let i=0;i<256;i++){acc+=hs[i];if(acc>n*.02){lo=i;break}}
+  acc=0;for(let i=255;i>=0;i--){acc+=hs[i];if(acc>n*.02){hi=i;break}}
+  const th=lo+frac*Math.max(1,hi-lo),bk=new Uint8Array(n);
+  for(let i=0;i<n;i++)bk[i]=gr[i]<th?1:0;
+  const cf=x=>{let t=0;for(let y=0;y<h;y++)t+=bk[y*w+x];return t/h};
+  for(let x=0;x<w&&cf(x)>.6;x++)for(let y=0;y<h;y++)bk[y*w+x]=0;
+  for(let x=w-1;x>=0&&cf(x)>.6;x--)for(let y=0;y<h;y++)bk[y*w+x]=0;
+  const m=40,o=document.createElement('canvas');o.width=w+2*m;o.height=h+2*m;
+  const og=o.getContext('2d');og.fillStyle='#fff';og.fillRect(0,0,o.width,o.height);
+  const od=og.createImageData(w,h),q=od.data;
+  for(let i=0;i<n;i++){const v=bk[i]?0:255;q[i*4]=q[i*4+1]=q[i*4+2]=v;q[i*4+3]=255}
+  og.putImageData(od,m,m);return o;
+}
+
 /* ---------- 文字認識・バーコードの準備 ---------- */
 async function initOCR(){
   try{
@@ -282,10 +304,18 @@ async function doRead(){
     const cands=[],base=reads[0];
     if(detector){try{for(const b of await detector.detect(c))addCand(cands,b.rawValue,'バーコード')}catch(e){}}
     if(!(base&&cands.some(x=>x.key===base.key))){
-      const img=prep(c);
       await worker.setParameters({tessedit_pageseg_mode:'7'});
-      let r=await worker.recognize(img);tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'));
-      if(!cands.length){await worker.setParameters({tessedit_pageseg_mode:'6'});r=await worker.recognize(img);tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'))}
+      const tries=[()=>prepBin(c,.4),()=>prep(c),()=>prepBin(c,.3),()=>prepBin(c,.5)];
+      for(const mk of tries){
+        const r=await worker.recognize(mk());
+        tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'));
+        if(base?cands.some(x=>x.key===base.key):cands.length)break;
+      }
+      if(!cands.length){
+        await worker.setParameters({tessedit_pageseg_mode:'6'});
+        const r=await worker.recognize(prepBin(c,.4));tokens(r.data.text).forEach(t=>addCand(cands,t,'文字'));
+        await worker.setParameters({tessedit_pageseg_mode:'7'});
+      }
     }
     if(!cands.length){sound('miss');toast('品番を読み取れませんでした。枠を合わせ直してください');return}
     accept(sortCands(cands));
