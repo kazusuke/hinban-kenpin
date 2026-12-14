@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v9 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v10 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -158,9 +158,13 @@ const clean=s=>String(s).toUpperCase().replace(/[\s\-\/\._,:;'"|]/g,'');
 function stripPrefix(s){for(const p of prefixes()){if(s.startsWith(p)&&s.length-p.length>=5)return s.slice(p.length)}return s}
 const CONF={O:'0',Q:'0',D:'0',I:'1',L:'1',Z:'2',S:'5',B:'8',G:'6'};
 /* 比較用キー：先頭文字を外してから、読み間違えやすい文字を数字に寄せる（両側に同じ変換をかける） */
+/* 先頭の「L1=」などの社内ラベル記号を外す（Lが読めず「1=」だけになる場合や、= が - や _ に化ける場合も含む） */
+const lead=s=>{s=String(s).trim().toUpperCase();
+  let m=s.match(/^[A-Z0-9]{0,3}[=＝]+/);if(m)return s.slice(m[0].length);
+  m=s.match(/^L\d[-_:~](?=.{6,})/);return m?s.slice(m[0].length):s};
 const cut=s=>cfg.cut?String(s).split(/[-‐‑–—−]/)[0]:String(s);
 const key=s=>stripPrefix(clean(cut(s))).replace(/[OQDILZSBG]/g,c=>CONF[c]);
-function addCand(list,raw,src){
+function addCand(list,raw,src){raw=lead(raw);
   const c=clean(cut(raw));if(c.length<5||c.length>24)return;
   if(!/\d/.test(c)&&c.length<6)return;const k=key(raw);
   if(list.some(x=>x.key===k))return;
@@ -169,7 +173,7 @@ function addCand(list,raw,src){
 const tokens=t=>{const out=[];
   for(const line of String(t).split(/\n/)){const w=line.split(/\s+/).filter(Boolean);
     for(let i=0;i<w.length;i++){out.push(w[i]);
-      if(i+1<w.length&&(w[i+1].startsWith('-')||w[i].endsWith('-')))out.push(w[i]+w[i+1])}}
+      if(i+1<w.length&&(/^[-=＝]/.test(w[i+1])||/[-=＝]$/.test(w[i])))out.push(w[i]+w[i+1])}}
   return out};
 const related=(a,b)=>{const s=a.length<b.length?a:b,l=a.length<b.length?b:a;return s.length>=6&&l!==s&&l.startsWith(s)&&l.length-s.length<=3};
 function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src==='バーコード')||(b.raw.match(/\d/g)||[]).length-(a.raw.match(/\d/g)||[]).length||b.key.length-a.key.length)}
@@ -283,7 +287,7 @@ function prepBin(src,frac){
 async function initOCR(){
   try{
     worker=await Tesseract.createWorker('eng',1);
-    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/',tessedit_pageseg_mode:'7'});
+    await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/=',tessedit_pageseg_mode:'7'});
     setBtn();
   }catch(e){$('#read').textContent='文字認識を読み込めません';toast('通信状態を確認して再読み込みしてください')}
 }
