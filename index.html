@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v6 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v7 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -162,9 +162,14 @@ function addCand(list,raw,src){
   const c=clean(raw);if(c.length<5||c.length>24)return;
   if(!/\d/.test(c))return;const k=key(raw);
   if(list.some(x=>x.key===k))return;
-  list.push({raw:String(raw).trim(),key:k,src});
+  list.push({raw:String(raw).trim().toUpperCase(),key:k,src});
 }
-const tokens=t=>String(t).split(/\s+/).filter(Boolean);
+const tokens=t=>{const out=[];
+  for(const line of String(t).split(/\n/)){const w=line.split(/\s+/).filter(Boolean);
+    for(let i=0;i<w.length;i++){out.push(w[i]);
+      if(i+1<w.length&&(w[i+1].startsWith('-')||w[i].endsWith('-')))out.push(w[i]+w[i+1])}}
+  return out};
+const related=(a,b)=>{const s=a.length<b.length?a:b,l=a.length<b.length?b:a;return s.length>=6&&l!==s&&l.startsWith(s)&&l.length-s.length<=3};
 function sortCands(l){return l.sort((a,b)=>(b.src==='バーコード')-(a.src==='バーコード')||(b.key.match(/\d/g)||[]).length-(a.key.match(/\d/g)||[]).length||b.key.length-a.key.length)}
 
 /* ---------- カメラ ---------- */
@@ -289,20 +294,21 @@ function accept(cands){
   if(!reads.length){const c=cands[0];reads.push({...c,ok:true});baseCands=cands;sound('ok1');render();return}
   const base=reads[0],m=cands.find(x=>x.key===base.key);
   if(m){reads.push({...m,ok:true});if(reads.length>=cfg.need)finish(true);else{sound('ok1');render()}}
-  else{reads.push({...cands[0],ok:false});render();finish(false)}
+  else{const p=cands.find(x=>related(x.key,base.key));reads.push({...(p||cands[0]),ok:false,partial:!!p});render();finish(false)}
 }
 function finish(ok){
   const base=reads[0];
-  hist.unshift({t:new Date().toLocaleString('ja-JP',{hour12:false}),code:base.raw,ok,reads:reads.map(r=>r.raw).join(' / ')});
+  hist.unshift({t:new Date().toLocaleString('ja-JP',{hour12:false}),code:base.raw,ok,reads:reads.map(r=>r.raw).join(' / ')+(reads.some(r=>r.manual)?' (手動OK)':'')});
   hist=hist.slice(0,300);LS.set('hist',hist);renderHist();
   const res=$('#res');res.className=ok?'ok':'ng';
   $('#rh').textContent=ok?'OK':'NG';
   $('#rc').textContent=ok?base.raw:`${base.raw} ≠ ${reads[reads.length-1].raw}`;
-  $('#rm').textContent=ok?`${reads.length}つ一致しました`:'品番が一致しません。現物を確認してください';
+  $('#rm').textContent=ok?`${reads.length}つ一致しました`:(reads[reads.length-1].partial?'末尾だけ違います（例：-8 の有無）。現物を見て判断してください':'品番が一致しません。現物を確認してください');
   if(ok){$('#rb').innerHTML='';sound('ok');vibe([80]);resetTimer=setTimeout(()=>{closeRes();resetAll()},1500);res.onclick=()=>{clearTimeout(resetTimer);closeRes();resetAll()}}
   else{
     sound('ng');vibe([300,120,300,120,300]);res.onclick=null;
-    $('#rb').innerHTML='<button id="retry">この回を読み直す</button><button id="restart">最初から</button>';
+    $('#rb').innerHTML='<button id="retry">この回を読み直す</button><button id="restart">最初から</button>'+(reads[reads.length-1].partial?'<button id="okp">末尾の違いを許可してOK</button>':'');
+    if($('#okp'))$('#okp').onclick=()=>{const r=reads[reads.length-1];r.ok=true;r.manual=true;closeRes();if(reads.length>=cfg.need)finish(true);else render()};
     $('#retry').onclick=()=>{reads.pop();closeRes();render()};
     $('#restart').onclick=()=>{closeRes();resetAll()};
   }
