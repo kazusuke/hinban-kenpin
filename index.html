@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v16 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v17 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -270,6 +270,30 @@ function cropCanvas(){
   const c=document.createElement('canvas');c.width=Math.round(sw);c.height=Math.round(sh);
   c.getContext('2d').drawImage(video,sx,sy,sw,sh,0,0,c.width,c.height);return c;
 }
+/* ピントの鮮明さ（輪郭の強さ÷コントラスト）。ぶれるほど小さい。鮮明≒0.15、軽いぶれ≒0.08、強いぶれ<0.03 */
+function sharp(c){
+  const k=Math.min(1,400/c.width),w=Math.max(8,Math.round(c.width*k)),h=Math.max(8,Math.round(c.height*k));
+  const t=document.createElement('canvas');t.width=w;t.height=h;const g=t.getContext('2d',{willReadFrequently:true});
+  g.drawImage(c,0,0,w,h);const p=g.getImageData(0,0,w,h).data,y=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)y[i]=(p[i*4]*299+p[i*4+1]*587+p[i*4+2]*114)/1000;
+  let sum=0,sq=0,ls=0,lq=0,n=0;
+  for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
+    const o=j*w+i,v=y[o],l=4*v-y[o-1]-y[o+1]-y[o-w]-y[o+w];
+    sum+=v;sq+=v*v;ls+=l;lq+=l*l;n++}
+  const vv=sq/n-(sum/n)**2,lv=lq/n-(ls/n)**2;return lv/(vv+1);
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* 約0.5秒の間に数枚撮り、いちばん鮮明な1枚を返す */
+async function burst(){
+  let best=null,bs=-1;
+  for(let i=0;i<6;i++){
+    const c=cropCanvas();if(!c)return null;
+    const sc=sharp(c);if(sc>bs){bs=sc;best=c}
+    if(i<5)await sleep(90);
+  }
+  return {c:best,s:bs};
+}
+let blurWarned=false;
 /* 拡大・グレー化・コントラスト調整 */
 function prep(src){
   const k=Math.min(3,Math.max(1,1400/src.width));
@@ -326,9 +350,13 @@ async function initBarcode(){
 async function doRead(){
   if(busy||!worker)return;
   sound('tap');
-  const c=cropCanvas();if(!c){toast('カメラが起動していません');return}
+  if(!cropCanvas()){toast('カメラが起動していません');return}
   busy=true;setBtn();$('#busy').style.display='block';
   try{
+    const bst=await burst();if(!bst){toast('カメラが起動していません');return}
+    const c=bst.c;
+    if(bst.s<0.025&&!blurWarned){blurWarned=true;sound('ng');vibe([200]);toast('ぶれています。固定して撮り直してください（もう一度押すとそのまま読み取ります）');return}
+    blurWarned=false;
     const cands=[],base=reads[0];
     if(detector){try{for(const b of await detector.detect(c))addCand(cands,b.rawValue,'バーコード')}catch(e){}}
     if(!(base&&cands.some(x=>x.key===base.key))){
