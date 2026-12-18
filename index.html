@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v15 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v16 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -401,7 +401,7 @@ function askCheck(){
   const base=reads[0],r=reads[reads.length-1],res=$('#res');
   res.className='chk';res.onclick=null;
   $('#rh').textContent='要確認';
-  const src=x=>stripPrefix(clean(cut(x.raw))),[da,db]=diffLines(src(base),src(r));
+  const src=x=>stripPrefix(clean(cut(mapped(x.raw)))),[da,db]=diffLines(src(base),src(r));
   $('#rc').innerHTML=`<div><small>基準</small>${da}</div><div><small>今回</small>${db}</div>`;
   $('#rm').textContent=`一致度 ${Math.round(r.sim*100)}%。同じ品番ですか？`;
   $('#rb').innerHTML='<button id="same">同じ（OK）</button><button id="diff">違う</button><button id="reread">読み直す</button>';
