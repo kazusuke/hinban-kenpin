@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v14 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v15 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -121,7 +121,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
       <input type="range" id="fh" min="6" max="40" step="1">
     </label>
     <div id="mapbox">
-      <div style="font-size:14px;color:var(--sub);margin-bottom:6px">品番変換リスト（バーコード値・別表記 → 品番）<span id="mapn"></span></div>
+      <div style="font-size:14px;color:var(--sub);margin-bottom:6px">品番変換リスト（バーコード値・別表記 → 品番）<span id="mapn"></span><br><span style="font-size:12px">削除するときは行をタップ（確認が出ます）</span></div>
       <div class="hb" style="gap:6px;margin-bottom:6px"><input type="text" id="mfrom" placeholder="元（バーコード等）" autocapitalize="characters" style="flex:1;min-width:0"><input type="text" id="mto" placeholder="品番" autocapitalize="characters" style="flex:1;min-width:0"><button id="madd">追加</button></div>
       <textarea id="mbulk" rows="3" placeholder="一括登録：1行に「元,品番」（Excelからコピーしたタブ区切りも可）" style="width:100%;box-sizing:border-box"></textarea>
       <div class="hb" style="gap:6px;margin:6px 0"><button id="mbulkadd">一括登録</button><button id="mcopy">リストをコピー</button></div>
@@ -454,13 +454,13 @@ $('#need').value=String(cfg.need);
 $('#need').onchange=e=>{cfg.need=+e.target.value;LS.set('need',cfg.need);resetAll()};
 function renderMap(){
   const e=Object.entries(pmap);$('#mapn').textContent=e.length?`（${e.length}件）`:'';
-  $('#mlist').innerHTML=e.length?e.map(([a,b])=>`<div style="display:flex;gap:8px;justify-content:space-between"><span>${esc(a)} → ${esc(b)}</span><button data-k="${esc(a)}" style="padding:0 10px">×</button></div>`).join(''):'<span style="color:#888">未登録</span>';
+  $('#mlist').innerHTML=e.length?e.map(([a,b])=>`<div data-k="${esc(a)}" style="padding:2px 0">${esc(a)} → ${esc(b)}</div>`).join(''):'<span style="color:#888">未登録</span>';
 }
 function addMap(a,b){a=mk(a);b=String(b).trim().toUpperCase();if(!a||!clean(b)||a===mk(b))return false;pmap[a]=b;return true}
 $('#madd').onclick=()=>{if(addMap($('#mfrom').value,$('#mto').value)){LS.set('pmap',pmap);$('#mfrom').value=$('#mto').value='';renderMap();toast('登録しました')}else toast('元と品番を入力してください')};
 $('#mbulkadd').onclick=()=>{let n=0;for(const ln of $('#mbulk').value.split(/\n/)){const t=ln.split(/[\t,，;]/).map(x=>x.trim().replace(/^"|"$/g,''));if(t.length>=2&&addMap(t[0],t[1]))n++}
   if(n){LS.set('pmap',pmap);$('#mbulk').value='';renderMap()}toast(n?`${n}件登録しました`:'登録できる行がありません（元,品番）')};
-$('#mlist').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){delete pmap[k];LS.set('pmap',pmap);renderMap()}};
+$('#mlist').onclick=e=>{const d=e.target.closest&&e.target.closest('[data-k]');if(!d)return;const k=d.dataset.k;if(confirm(`削除しますか？\n${k} → ${pmap[k]}`)){delete pmap[k];LS.set('pmap',pmap);renderMap()}};
 $('#mcopy').onclick=async()=>{const csv=Object.entries(pmap).map(([a,b])=>a+','+b).join('\n');try{await navigator.clipboard.writeText(csv);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
 renderMap();
 $('#prefix').value=cfg.prefix;
