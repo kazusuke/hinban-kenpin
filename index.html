@@ -35,7 +35,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #tools .r[hidden]{display:none}
 #tools .r span{font-size:13px;white-space:nowrap;min-width:5.5em}
 #tools input[type=range]{flex:1;height:36px;accent-color:var(--ac)}
-#tools .btns{display:flex;gap:8px;justify-content:flex-end}
+#tools .btns{display:flex;gap:8px;justify-content:flex-start}
 .ib{height:44px;padding:0 14px;border-radius:22px;border:1px solid #555;background:rgba(0,0,0,.6);font-size:14px}
 .ib.on{background:var(--ac);color:#111;border-color:var(--ac)}
 #busy{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);background:rgba(0,0,0,.75);padding:8px 16px;border-radius:20px;font-size:15px;display:none}
@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v17 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v18 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
