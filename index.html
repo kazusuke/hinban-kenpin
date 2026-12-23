@@ -43,7 +43,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="cam">
   <video id="v" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint"><small style="opacity:.6">v19 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
+  <div id="hint"><small style="opacity:.6">v20 </small>品番の1行を枠に入れて「読み取り」／ピントが合わないときは少し離してズーム</div>
   <div id="busy">読み取り中…</div>
   <button id="camstart">カメラを起動</button>
   <div id="tools">
@@ -148,6 +148,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #res .code{font:700 26px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 #res .msg{font-size:17px}
 #res .btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:10px}
+#res.ng,#res.chk{justify-content:flex-start;padding-top:16vh}
+#res.ng .btns,#res.chk .btns{margin-top:auto;width:100%;padding-bottom:max(28px,env(safe-area-inset-bottom))}
+#res.ng .btns button,#res.chk .btns button{flex:1 1 40%}
+#res .btns #retry,#res .btns #reread,#res .btns #reg{flex:1 1 100%}
 #res .btns button{height:56px;padding:0 20px;border-radius:14px;border:2px solid #fff;background:rgba(0,0,0,.2);font-size:18px;font-weight:700}
 #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#333;padding:10px 16px;border-radius:10px;font-size:15px;display:none;z-index:11;max-width:90vw}
 </style>
@@ -404,7 +408,7 @@ function finish(ok){
   if(ok){$('#rb').innerHTML='';sound('ok');vibe([80]);resetTimer=setTimeout(()=>{closeRes();resetAll()},1500);res.onclick=()=>{clearTimeout(resetTimer);closeRes();resetAll()}}
   else{
     sound('ng');vibe([300,120,300,120,300]);res.onclick=null;
-    $('#rb').innerHTML='<button id="retry">この回を読み直す</button><button id="restart">最初から</button><button id="reg" style="flex-basis:100%">同じ品番として登録（変換リストに追加）</button>'+(reads[reads.length-1].partial?'<button id="okp">末尾の違いを許可してOK</button>':'');
+    $('#rb').innerHTML='<button id="reg">同じ品番として登録（変換リストに追加）</button><button id="restart">最初から</button>'+(reads[reads.length-1].partial?'<button id="okp">末尾の違いを許可してOK</button>':'')+'<button id="retry">この回を読み直す</button>';
     if($('#okp'))$('#okp').onclick=()=>{const r=reads[reads.length-1];r.ok=true;r.manual=true;closeRes();if(reads.length>=cfg.need)finish(true);else render()};
     $('#reg').onclick=()=>{const r=reads[reads.length-1];
       if(!addMap(base.raw,r.raw)){toast('登録できませんでした');return}
